@@ -24,6 +24,11 @@ env/
 Thumbs.db
 desktop.ini
 
+# PyInstaller
+build/
+dist/
+*.spec
+
 # Output
 output/
 *.htpproj

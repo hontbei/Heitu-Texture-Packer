@@ -7,7 +7,7 @@ import os
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer, QSettings
+from PySide6.QtCore import Qt, QTimer, QSettings, QSize
 from PySide6.QtGui import QAction, QIcon, QKeySequence, QImage
 from PySide6.QtWidgets import (QMainWindow, QApplication, QSplitter, QWidget,
                                 QVBoxLayout, QHBoxLayout, QMessageBox,
@@ -192,7 +192,7 @@ class MainWindow(QMainWindow):
     def _setup_toolbar(self):
         toolbar = QToolBar("Main Toolbar")
         toolbar.setMovable(False)
-        toolbar.setIconSize(Qt.QSize(20, 20) if hasattr(Qt, 'QSize') else None)
+        toolbar.setIconSize(QSize(20, 20))
         self.addToolBar(toolbar)
 
         # Add sprites
