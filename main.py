@@ -11,16 +11,16 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from PySide6.QtWidgets import QApplication
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QFont
+from PySide6.QtGui import QFont, QFontDatabase
 
 from src.app import MainWindow
 from src.theme import DARK_THEME
 
 
 def main():
-    # High DPI support
+    # High DPI: let Qt scale automatically, round to nearest integer factor
     QApplication.setHighDpiScaleFactorRoundingPolicy(
-        Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
+        Qt.HighDpiScaleFactorRoundingPolicy.RoundPreferFloor
     )
 
     app = QApplication(sys.argv)
@@ -31,9 +31,17 @@ def main():
     # Apply theme
     app.setStyleSheet(DARK_THEME)
 
-    # Set default font
-    font = QFont("Segoe UI", 10)
-    font.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
+    # Set default font — use point size (DPI-aware)
+    preferred_fonts = ["Segoe UI", "Microsoft YaHei UI", "Noto Sans", "Arial"]
+    font_family = "Segoe UI"
+    available = QFontDatabase.families()
+    for pf in preferred_fonts:
+        if pf in available:
+            font_family = pf
+            break
+    font = QFont(font_family)
+    font.setPointSize(10)  # point size scales with DPI automatically
+    font.setHintingPreference(QFont.HintingPreference.PreferFullHinting)
     app.setFont(font)
 
     window = MainWindow()

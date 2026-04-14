@@ -5,6 +5,7 @@ Data models for HeituTexturePacker.
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QImage, QPixmap
 
 
@@ -46,15 +47,26 @@ class SpriteData:
     def load_image(self) -> QImage:
         if self._image is None:
             self._image = QImage(self.path)
-            self.original_width = self._image.width()
-            self.original_height = self._image.height()
+            if self._image.isNull():
+                # Failed to load — create a small placeholder
+                self._image = QImage(1, 1, QImage.Format.Format_ARGB32)
+                self._image.fill(0)
+                self.original_width = 0
+                self.original_height = 0
+            else:
+                self.original_width = self._image.width()
+                self.original_height = self._image.height()
         return self._image
 
     def get_thumbnail(self, size: int = 64) -> QPixmap:
         if self._thumbnail is None:
             img = self.load_image()
             pixmap = QPixmap.fromImage(img)
-            self._thumbnail = pixmap.scaled(size, size, aspectMode=1, mode=1)  # KeepAspectRatio, SmoothTransformation
+            self._thumbnail = pixmap.scaled(
+                size, size,
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            )
         return self._thumbnail
 
     def get_trimmed_image(self) -> QImage:
@@ -66,25 +78,39 @@ class SpriteData:
         return img
 
     def calculate_trim(self) -> TrimRect:
-        """Calculate the trim rect by finding non-transparent bounds."""
+        """Calculate the trim rect by finding non-transparent bounds. Uses raw bytes for speed."""
         img = self.load_image()
         if not img.hasAlphaChannel():
             self.trimmed = TrimRect(0, 0, img.width(), img.height())
             return self.trimmed
 
-        min_x, min_y = img.width(), img.height()
-        max_x, max_y = 0, 0
+        # Convert to ARGB32 for consistent byte layout
+        img32 = img.convertToFormat(QImage.Format.Format_ARGB32)
+        w, h = img32.width(), img32.height()
 
-        for y in range(img.height()):
-            for x in range(img.width()):
-                alpha = img.pixelColor(x, y).alpha()
+        min_x, min_y = w, h
+        max_x, max_y = -1, -1
+
+        for y in range(h):
+            # Get pointer to scanline as bytes
+            ptr = img32.constScanLine(y)
+            if ptr is None:
+                continue
+            # Each pixel is 4 bytes: B, G, R, A (on little-endian)
+            line_bytes = bytes(ptr)
+            for x in range(w):
+                alpha = line_bytes[x * 4 + 3]
                 if alpha > 0:
-                    min_x = min(min_x, x)
-                    min_y = min(min_y, y)
-                    max_x = max(max_x, x)
-                    max_y = max(max_y, y)
+                    if x < min_x:
+                        min_x = x
+                    if x > max_x:
+                        max_x = x
+                    if y < min_y:
+                        min_y = y
+                    if y > max_y:
+                        max_y = y
 
-        if max_x < min_x:
+        if max_x < 0:
             # Fully transparent
             self.trimmed = TrimRect(0, 0, 1, 1)
         else:

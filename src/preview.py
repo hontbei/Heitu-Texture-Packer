@@ -1,32 +1,40 @@
 """
 Atlas preview widget with zoom, pan, and checkerboard background.
+Optimized checkerboard rendering via QPainter tiling.
 """
 
-from PySide6.QtCore import Qt, QRectF, QPointF, Signal
+from PySide6.QtCore import Qt, QRectF, Signal
 from PySide6.QtGui import (QImage, QPainter, QColor, QPixmap, QPen,
-                            QWheelEvent, QMouseEvent, QBrush, QTransform)
-from PySide6.QtWidgets import QGraphicsView, QGraphicsScene, QGraphicsPixmapItem, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QSlider
+                            QWheelEvent, QBrush)
+from PySide6.QtWidgets import (QGraphicsView, QGraphicsScene, QWidget,
+                                QVBoxLayout, QHBoxLayout, QLabel, QSlider)
 
 from .theme import COLORS
 
 
 class CheckerboardItem:
-    """Draws a checkerboard pattern as atlas background."""
+    """Draws a checkerboard pattern as atlas background — fast QPainter version."""
 
     @staticmethod
     def create_checkerboard(width: int, height: int, cell_size: int = 16) -> QPixmap:
-        img = QImage(width, height, QImage.Format.Format_RGB32)
+        if width <= 0 or height <= 0:
+            return QPixmap()
+        # Create a small 2x2 tile and let QPainter tile it
+        tile = QPixmap(cell_size * 2, cell_size * 2)
         c1 = QColor(60, 60, 65)
         c2 = QColor(45, 45, 50)
+        tp = QPainter(tile)
+        tp.fillRect(0, 0, cell_size, cell_size, c1)
+        tp.fillRect(cell_size, 0, cell_size, cell_size, c2)
+        tp.fillRect(0, cell_size, cell_size, cell_size, c2)
+        tp.fillRect(cell_size, cell_size, cell_size, cell_size, c1)
+        tp.end()
 
-        for y in range(0, height, cell_size):
-            for x in range(0, width, cell_size):
-                color = c1 if ((x // cell_size) + (y // cell_size)) % 2 == 0 else c2
-                for py in range(min(cell_size, height - y)):
-                    for px in range(min(cell_size, width - x)):
-                        img.setPixelColor(x + px, y + py, color)
-
-        return QPixmap.fromImage(img)
+        result = QPixmap(width, height)
+        rp = QPainter(result)
+        rp.drawTiledPixmap(0, 0, width, height, tile)
+        rp.end()
+        return result
 
 
 class AtlasPreviewWidget(QGraphicsView):
@@ -39,7 +47,6 @@ class AtlasPreviewWidget(QGraphicsView):
         self._scene = QGraphicsScene(self)
         self.setScene(self._scene)
 
-        # Settings
         self.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         self.setRenderHint(QPainter.RenderHint.Antialiasing)
         self.setDragMode(QGraphicsView.DragMode.ScrollHandDrag)
@@ -49,30 +56,50 @@ class AtlasPreviewWidget(QGraphicsView):
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
 
-        # Background
         self.setBackgroundBrush(QBrush(QColor(COLORS['bg_dark'])))
 
         self._zoom = 1.0
         self._atlas_item = None
         self._checker_item = None
-        self._border_items = []
-        self._highlight_items = []
+        self._border_items: list = []
+        self._highlight_items: list = []
         self._atlas_width = 0
         self._atlas_height = 0
+        self._welcome_text = None
+
+        # Show welcome text on empty preview
+        self._show_welcome()
+
+    def _show_welcome(self):
+        self._scene.clear()
+        self._border_items = []
+        self._highlight_items = []
+        self._atlas_item = None
+        font = self.font()
+        font.setPointSize(14)
+        self._welcome_text = self._scene.addText(
+            "Drag & drop images here\nor use + Add to get started",
+            font
+        )
+        self._welcome_text.setDefaultTextColor(QColor(COLORS['text_dim']))
+        br = self._welcome_text.boundingRect()
+        self._welcome_text.setPos(-br.width() / 2, -br.height() / 2)
 
     def set_atlas(self, image: QImage, sprite_rects: list = None):
         """Set the atlas image to display."""
         self._scene.clear()
         self._border_items = []
         self._highlight_items = []
+        self._welcome_text = None
 
         if image is None or image.isNull():
+            self._show_welcome()
             return
 
         self._atlas_width = image.width()
         self._atlas_height = image.height()
 
-        # Checkerboard background
+        # Checkerboard background (fast tiled)
         checker = CheckerboardItem.create_checkerboard(self._atlas_width, self._atlas_height)
         self._checker_item = self._scene.addPixmap(checker)
 
@@ -92,16 +119,14 @@ class AtlasPreviewWidget(QGraphicsView):
             border_pen.setStyle(Qt.PenStyle.DashLine)
             for name, x, y, w, h in sprite_rects:
                 item = self._scene.addRect(x, y, w, h, border_pen)
-                item.setToolTip(f"{name}\n{w}x{h}")
+                item.setToolTip(f"{name}\n{w} × {h}")
                 self._border_items.append(item)
 
-        # Fit in view
         self._scene.setSceneRect(-20, -20, self._atlas_width + 40, self._atlas_height + 40)
         self.fit_view()
 
     def highlight_sprite(self, name: str, x: int, y: int, w: int, h: int):
         """Highlight a specific sprite in the atlas."""
-        # Remove previous highlights
         for item in self._highlight_items:
             self._scene.removeItem(item)
         self._highlight_items.clear()
@@ -147,6 +172,12 @@ class AtlasPreviewWidget(QGraphicsView):
     def get_zoom(self) -> float:
         return self._zoom
 
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        # Auto-fit when no atlas is loaded (welcome text)
+        if self._welcome_text is not None:
+            self.centerOn(0, 0)
+
 
 class PreviewPanel(QWidget):
     """Panel containing the preview and zoom controls."""
@@ -157,20 +188,21 @@ class PreviewPanel(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
 
-        # Preview
+        # Preview view
         self.preview = AtlasPreviewWidget()
         layout.addWidget(self.preview, 1)
 
-        # Bottom bar
+        # Bottom status/zoom bar
         bar = QWidget()
-        bar.setFixedHeight(36)
+        bar.setMinimumHeight(32)
+        bar.setMaximumHeight(40)
         bar.setStyleSheet(f"background-color: {COLORS['bg_medium']}; border-top: 1px solid {COLORS['border']};")
         bar_layout = QHBoxLayout(bar)
         bar_layout.setContentsMargins(12, 4, 12, 4)
         bar_layout.setSpacing(12)
 
         self.zoom_label = QLabel("100%")
-        self.zoom_label.setStyleSheet(f"color: {COLORS['text_secondary']}; font-size: 12px;")
+        self.zoom_label.setStyleSheet(f"color: {COLORS['text_secondary']};")
 
         self.zoom_slider = QSlider(Qt.Orientation.Horizontal)
         self.zoom_slider.setMinimum(10)
@@ -179,10 +211,10 @@ class PreviewPanel(QWidget):
         self.zoom_slider.setFixedWidth(150)
 
         self.size_label = QLabel("")
-        self.size_label.setStyleSheet(f"color: {COLORS['text_secondary']}; font-size: 12px;")
+        self.size_label.setStyleSheet(f"color: {COLORS['text_secondary']};")
 
         self.info_label = QLabel("")
-        self.info_label.setStyleSheet(f"color: {COLORS['text_secondary']}; font-size: 12px;")
+        self.info_label.setStyleSheet(f"color: {COLORS['text_secondary']};")
 
         bar_layout.addWidget(QLabel("Zoom:"))
         bar_layout.addWidget(self.zoom_slider)
@@ -190,7 +222,6 @@ class PreviewPanel(QWidget):
         bar_layout.addStretch()
         bar_layout.addWidget(self.size_label)
         bar_layout.addWidget(self.info_label)
-
         layout.addWidget(bar)
 
         # Connections
@@ -209,5 +240,7 @@ class PreviewPanel(QWidget):
         self.zoom_slider.blockSignals(False)
 
     def update_info(self, width: int, height: int, sprite_count: int, occupancy: float):
-        self.size_label.setText(f"Atlas: {width} × {height}")
-        self.info_label.setText(f"Sprites: {sprite_count} | Occupancy: {occupancy:.1%}")
+        self.size_label.setText(f"Atlas: {width} × {height}" if width > 0 else "")
+        self.info_label.setText(
+            f"Sprites: {sprite_count} | Occupancy: {occupancy:.1%}" if sprite_count > 0 else ""
+        )

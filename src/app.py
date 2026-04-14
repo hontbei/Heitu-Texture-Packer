@@ -32,7 +32,7 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle(f"{self.APP_NAME} v{self.APP_VERSION}")
-        self.setMinimumSize(1200, 750)
+        self.setMinimumSize(900, 550)
         self.resize(1440, 900)
 
         self._atlas_image = None
@@ -63,8 +63,8 @@ class MainWindow(QMainWindow):
 
         # Left: Sprite list
         self.sprite_list = SpriteListWidget()
-        self.sprite_list.setMinimumWidth(260)
-        self.sprite_list.setMaximumWidth(450)
+        self.sprite_list.setMinimumWidth(220)
+        self.sprite_list.setMaximumWidth(500)
         splitter.addWidget(self.sprite_list)
 
         # Center: Preview
@@ -73,8 +73,8 @@ class MainWindow(QMainWindow):
 
         # Right: Settings
         self.settings_panel = SettingsPanel()
-        self.settings_panel.setMinimumWidth(280)
-        self.settings_panel.setMaximumWidth(400)
+        self.settings_panel.setMinimumWidth(240)
+        self.settings_panel.setMaximumWidth(450)
         splitter.addWidget(self.settings_panel)
 
         splitter.setSizes([300, 700, 320])
@@ -255,6 +255,16 @@ class MainWindow(QMainWindow):
 
         self.status_bar.showMessage("Packing sprites...")
         QApplication.processEvents()
+
+        try:
+            self._run_pack(sprites, settings)
+        except Exception as e:
+            self.status_bar.showMessage(f"Packing failed: {e}")
+            import traceback
+            traceback.print_exc()
+
+    def _run_pack(self, sprites, settings):
+        """Internal pack implementation."""
 
         # Trim if needed
         if settings.trim_sprites:

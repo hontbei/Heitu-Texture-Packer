@@ -108,15 +108,20 @@ class SpriteListWidget(QWidget):
 
     def add_files(self, file_paths: list[str]):
         existing = {s.path for s in self.sprites}
+        added = 0
         for fp in file_paths:
             if fp in existing:
                 continue
             sprite = SpriteData(id=fp, path=fp)
             sprite.load_image()
+            if sprite.original_width == 0:
+                continue  # Skip files that failed to load
             self.sprites.append(sprite)
             self._add_list_item(sprite)
+            added += 1
         self._update_info()
-        self.sprites_changed.emit()
+        if added > 0:
+            self.sprites_changed.emit()
 
     def _add_list_item(self, sprite: SpriteData):
         item = QListWidgetItem()
